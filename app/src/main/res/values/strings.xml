@@ -80,6 +80,32 @@
     <string name="error_login_failed">Sai email/số điện thoại hoặc mật khẩu</string>
     <string name="error_network">Có lỗi xảy ra, vui lòng thử lại</string>
 
+    <!-- ===================== QUÊN MẬT KHẨU (mã OTP gửi qua email) ===================== -->
+    <!-- Tài khoản Gmail dùng để GỬI email. App Password tạo ở Google Account > Bảo mật > Mật khẩu ứng dụng. -->
+    <string name="mail_sender_email">hoangsonfmvpkiss@gmail.com</string>
+    <string name="mail_sender_app_password">gzlvojfqkpfovmdx</string>
+    <string name="mail_subject_reset_otp">Lumina Hotel - Mã xác nhận đặt lại mật khẩu</string>
+    <string name="forgot_password_title">Quên mật khẩu</string>
+    <string name="forgot_password_subtitle">Nhập email đã đăng ký, chúng tôi sẽ gửi mã xác nhận để bạn đặt lại mật khẩu.</string>
+    <string name="forgot_label_email">EMAIL ĐÃ ĐĂNG KÝ</string>
+    <string name="forgot_hint_email">Nhập địa chỉ email</string>
+    <string name="forgot_btn_send_otp">Gửi mã xác nhận</string>
+    <string name="forgot_otp_sent_to">Mã xác nhận đã được gửi tới %1$s</string>
+    <string name="forgot_label_otp">MÃ XÁC NHẬN</string>
+    <string name="forgot_hint_otp">Nhập mã 6 số</string>
+    <string name="forgot_btn_verify_otp">Xác nhận mã</string>
+    <string name="forgot_btn_resend_otp">Gửi lại mã</string>
+    <string name="forgot_label_new_password">MẬT KHẨU MỚI</string>
+    <string name="forgot_hint_new_password">Nhập mật khẩu mới</string>
+    <string name="forgot_label_confirm_password">XÁC NHẬN MẬT KHẨU MỚI</string>
+    <string name="forgot_hint_confirm_password">Nhập lại mật khẩu mới</string>
+    <string name="forgot_btn_reset">Đặt lại mật khẩu</string>
+    <string name="forgot_error_email_not_found">Không tìm thấy tài khoản với email này</string>
+    <string name="forgot_error_otp_required">Vui lòng nhập mã xác nhận</string>
+    <string name="forgot_error_otp_invalid">Mã xác nhận không đúng hoặc đã hết hạn</string>
+    <string name="forgot_error_send_mail">Không gửi được email, vui lòng kiểm tra kết nối và thử lại</string>
+    <string name="forgot_reset_success">Đặt lại mật khẩu thành công, hãy đăng nhập lại</string>
+
     <!-- ===================== BOTTOM NAV KHÁCH ===================== -->
     <string name="nav_home">Trang chủ</string>
     <string name="nav_search">Tìm kiếm</string>

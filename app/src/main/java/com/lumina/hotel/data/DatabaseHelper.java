@@ -37,7 +37,8 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "HotelBooking.db";
     // v2: thêm auth_provider + google_id vào users (cho Google Sign-In ở Giai đoạn 2),
     // password cho phép NULL, thêm UNIQUE(booking_id) vào payments.
-    private static final int DATABASE_VERSION = 3;
+    // v4: thêm tài khoản seed hoangsonfmvpkiss@gmail.com (khách).
+    private static final int DATABASE_VERSION = 4;
 
     /** Thể hiện dùng chung cho cả app (Singleton). volatile để an toàn giữa các luồng. */
     private static volatile DatabaseHelper instance;
@@ -284,6 +285,14 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 db.endTransaction();
             }
         }
+
+        if (oldVersion < 4) {
+            // v4: bổ sung tài khoản seed hoangsonfmvpkiss@gmail.com cho các bản cũ.
+            // insertUser dùng db.insert nên email đã tồn tại chỉ trả về -1, không ném lỗi.
+            insertUser(db, "Hoàng Sơn", "hoangsonfmvpkiss@gmail.com", "0908888999",
+                    "123456", Role.CUSTOMER, false, DateUtils.dateOf(2000, 1, 1),
+                    System.currentTimeMillis());
+        }
     }
 
     // ====================================================================
@@ -324,10 +333,10 @@ public class DatabaseHelper extends SQLiteOpenHelper {
 
     /* ---------- 3.1 Người dùng ---------- */
 
-    /** @return mảng id theo thứ tự: [0]=admin, [1]=Khoa, [2]=An, [3]=Hồng, [4]=Bảo, [5]=Mai, [6]=Hà */
+    /** @return mảng id theo thứ tự: [0]=admin, [1]=Khoa, [2]=An, [3]=Hồng, [4]=Bảo, [5]=Mai, [6]=Hà, [7]=Hoàng Sơn */
     private long[] seedUsers(SQLiteDatabase db) {
         long now = System.currentTimeMillis();
-        long[] ids = new long[7];
+        long[] ids = new long[8];
         ids[0] = insertUser(db, "Quản trị viên", "admin@lumina.vn", "0900000000",
                 "admin123", Role.ADMIN, false, DateUtils.dateOf(1990, 1, 1), now);
         ids[1] = insertUser(db, "Trần Minh Khoa", "khoa.tran@email.com", "0987654321",
@@ -342,6 +351,8 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 "123456", Role.CUSTOMER, false, DateUtils.dateOf(1998, 2, 18), DateUtils.monthsAgo(6));
         ids[6] = insertUser(db, "Đặng Thu Hà", "ha.dang@email.com", "0905777888",
                 "123456", Role.CUSTOMER, false, DateUtils.dateOf(1996, 7, 9),  DateUtils.monthsAgo(9));
+        ids[7] = insertUser(db, "Hoàng Sơn", "hoangsonfmvpkiss@gmail.com", "0908888999",
+                "123456", Role.CUSTOMER, false, DateUtils.dateOf(2000, 1, 1), DateUtils.monthsAgo(3));
         return ids;
     }
 

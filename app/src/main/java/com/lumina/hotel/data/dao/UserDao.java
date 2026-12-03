@@ -97,6 +97,19 @@ public class UserDao {
         }
     }
 
+    /** Tìm user theo email (dùng cho luồng quên mật khẩu). @return User hoặc null nếu không có. */
+    public User findByEmail(String email) {
+        SQLiteDatabase db = helper.getReadableDatabase();
+        Cursor c = null;
+        try {
+            c = db.rawQuery("SELECT * FROM users WHERE email = ? LIMIT 1",
+                    new String[]{ email });
+            return c.moveToFirst() ? cursorToUser(c) : null;
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
     public boolean isPhoneExists(String phone) {
         SQLiteDatabase db = helper.getReadableDatabase();
         Cursor c = null;
@@ -272,6 +285,19 @@ public class UserDao {
                 : stored.equals(oldPassword);
         if (!ok) return 0;
 
+        SQLiteDatabase db = helper.getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put(UserTable.PASSWORD, PasswordUtil.hash(newPassword));
+        return db.update(UserTable.TABLE_NAME, v, "id = ?",
+                new String[]{ String.valueOf(userId) });
+    }
+
+    /**
+     * Đặt lại mật khẩu KHÔNG cần mật khẩu cũ — dùng cho luồng quên mật khẩu,
+     * chỉ được gọi SAU khi người dùng đã xác thực đúng mã OTP gửi qua email.
+     * @return số dòng bị sửa (1 nếu thành công).
+     */
+    public int resetPassword(int userId, String newPassword) {
         SQLiteDatabase db = helper.getWritableDatabase();
         ContentValues v = new ContentValues();
         v.put(UserTable.PASSWORD, PasswordUtil.hash(newPassword));
