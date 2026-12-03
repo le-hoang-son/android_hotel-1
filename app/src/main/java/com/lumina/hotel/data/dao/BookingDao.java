@@ -427,6 +427,26 @@ public class BookingDao {
     }
 
     /**
+     * Phương thức thanh toán TRỰC TUYẾN đã trả tiền của đơn (momo/vnpay/card);
+     * trả null nếu đơn chưa trả tiền hoặc trả bằng tiền mặt.
+     * Dùng để quyết định có gửi email thông báo hoàn tiền khi khách huỷ đơn hay không.
+     * LƯU Ý: phải gọi TRƯỚC khi huỷ, vì huỷ xong payment có thể bị đổi sang "refunded".
+     */
+    public String getPaidOnlineMethod(int bookingId) {
+        SQLiteDatabase db = helper.getReadableDatabase();
+        Cursor c = null;
+        try {
+            c = db.rawQuery(
+                    "SELECT method FROM payments " +
+                            "WHERE booking_id = ? AND payment_status = ? AND method != 'cash' LIMIT 1",
+                    new String[]{ String.valueOf(bookingId), PAY_STATUS_PAID });
+            return c.moveToFirst() ? c.getString(0) : null;
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    /**
      * Admin từ chối đơn: chỉ áp dụng khi đơn còn "pending", ghi lý do vào note
      * và hoàn lại tiền nếu khách đã trả (lỗi từ phía khách sạn).
      * @return số dòng đơn được cập nhật.

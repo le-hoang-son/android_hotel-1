@@ -626,6 +626,11 @@
     <string name="snackbar_cancel_refunded">Đã hủy đơn và hoàn tiền cho bạn</string>
     <string name="snackbar_cancel_failed">Không thể hủy đơn này</string>
 
+    <!-- Email thông báo khi khách hủy đơn đã thanh toán trực tuyến (MoMo/VNPay/Card) -->
+    <string name="cancel_email_subject">Lumina Hotel – Hủy đơn đặt phòng %1$s</string>
+    <string name="cancel_email_body_full_refund">Kính gửi quý khách,\n\nĐơn đặt phòng %1$s của quý khách đã được hủy thành công.\nVì quý khách đã thanh toán trực tuyến và hủy trước ngày nhận phòng nên quý khách được HOÀN 100%% số tiền đã thanh toán.\nVui lòng liên hệ khách sạn Lumina để được hỗ trợ hoàn tiền.\n\nTrân trọng,\nLumina Hotel</string>
+    <string name="cancel_email_body_policy">Kính gửi quý khách,\n\nĐơn đặt phòng %1$s của quý khách đã được hủy thành công.\nVì quý khách hủy trong ngày nhận phòng trở đi nên khoản hoàn tiền sẽ được xử lý theo chính sách của khách sạn Lumina.\nVui lòng liên hệ khách sạn để được hỗ trợ.\n\nTrân trọng,\nLumina Hotel</string>
+
     <!-- Dialog Đánh giá -->
     <string name="dialog_review_title">Đánh giá phòng</string>
     <string name="dialog_review_hint_comment">Chia sẻ trải nghiệm của bạn…</string>

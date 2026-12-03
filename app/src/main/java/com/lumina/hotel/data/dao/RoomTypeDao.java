@@ -103,10 +103,12 @@ public class RoomTypeDao {
                 placeholders.append(i == 0 ? "?" : ",?");
                 args.add(String.valueOf(amenityIds.get(i)));
             }
+            // So với số nguyên ghi thẳng trong câu SQL: COUNT(*) trả về số nguyên, nếu truyền
+            // size() qua tham số dạng chuỗi ("1") thì SQLite so int với text → luôn khác nhau (0 kết quả).
             sql.append(" AND (SELECT COUNT(*) FROM room_type_amenities ra ")
                .append("WHERE ra.room_type_id = t.id AND ra.amenity_id IN (")
-               .append(placeholders).append(")) = ?");
-            args.add(String.valueOf(amenityIds.size()));
+               .append(placeholders).append(")) = ")
+               .append(amenityIds.size());
         }
 
         if ("price_desc".equals(sortBy))      sql.append(" ORDER BY t.base_price DESC");

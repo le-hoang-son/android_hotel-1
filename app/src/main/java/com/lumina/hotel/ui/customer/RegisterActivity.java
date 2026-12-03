@@ -4,7 +4,6 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.SpannableString;
 import android.text.style.StyleSpan;
-import android.util.Patterns;
 import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
 import android.widget.CheckBox;
@@ -39,6 +38,8 @@ import com.lumina.hotel.model.User;
 import com.lumina.hotel.util.AppExecutors;
 import com.lumina.hotel.util.SessionManager;
 
+import java.util.regex.Pattern;
+
 /**
  * SPEC 01 — Đăng ký. Ghi user mới vào bảng users (role=customer, is_vip=false,
  * created_at=now), tự đăng nhập luôn sau khi đăng ký thành công.
@@ -46,6 +47,18 @@ import com.lumina.hotel.util.SessionManager;
 public class RegisterActivity extends AppCompatActivity {
 
     private static final String TAG = "RegisterActivity";
+
+    /**
+     * Định dạng email hợp lệ: local@domain.tld.
+     * Chặt hơn {@code Patterns.EMAIL_ADDRESS} của Android (vốn chấp nhận cả "a@b.c"):
+     * - local: chữ/số, có thể chèn . _ % + - nhưng không đứng đầu/cuối và không lặp liền nhau
+     * - domain: các nhãn chữ/số/gạch ngang, không bắt đầu/kết thúc bằng gạch ngang
+     * - TLD: tối thiểu 2 chữ cái
+     */
+    private static final Pattern EMAIL_PATTERN = Pattern.compile(
+            "^[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*"
+                    + "@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\\.)+"
+                    + "[A-Za-z]{2,}$");
 
     private NestedScrollView svRegister;
     private TextInputLayout tilFullName;
@@ -171,7 +184,7 @@ public class RegisterActivity extends AppCompatActivity {
             tilEmail.setError(getString(R.string.error_field_required));
             return;
         }
-        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+        if (!EMAIL_PATTERN.matcher(email).matches()) {
             tilEmail.setError(getString(R.string.error_email_invalid));
             return;
         }

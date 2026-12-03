@@ -1,6 +1,8 @@
 package com.lumina.hotel.ui.customer;
 
+import android.content.Context;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,6 +32,7 @@ import com.lumina.hotel.model.BookingWithDetail;
 import com.lumina.hotel.model.IntentKeys;
 import com.lumina.hotel.ui.admin.AdminBookingDetailActivity;
 import com.lumina.hotel.util.DateUtils;
+import com.lumina.hotel.util.MailSender;
 import com.lumina.hotel.util.SessionManager;
 
 import java.util.ArrayList;
@@ -39,6 +42,8 @@ import java.util.concurrent.Executors;
 
 /** SPEC 07 — Đơn của tôi. 5 tab lọc theo booking_status, huỷ đơn, đánh giá. */
 public class MyBookingsFragment extends Fragment implements BookingAdapter.Listener {
+
+    private static final String TAG = "MyBookings";
 
     /** Cha (MainActivity) cài đặt để Fragment chuyển sang tab Tìm kiếm từ nút empty state. */
     public interface BottomNavHost {
@@ -238,26 +243,37 @@ public class MyBookingsFragment extends Fragment implements BookingAdapter.Liste
                         item.getBooking().getBookingCode())
                         + "\n\n" + getString(R.string.dialog_cancel_booking_policy))
                 .setNegativeButton(R.string.dialog_cancel_booking_negative, null)
-                .setPositiveButton(R.string.dialog_cancel_booking_positive, (d, w) ->
-                        executor.execute(() -> {
-                            int result = bookingDao.cancelByCustomer(item.getBooking().getId());
-                            if (getActivity() == null) return;
-                            requireActivity().runOnUiThread(() -> {
-                                if (rootView == null) return;
-                                if (result == BookingDao.CANCEL_REFUNDED) {
-                                    Snackbar.make(rootView, R.string.snackbar_cancel_refunded,
-                                            Snackbar.LENGTH_LONG).show();
-                                    loadBookings();
-                                } else if (result == BookingDao.CANCEL_OK) {
-                                    Snackbar.make(rootView, R.string.snackbar_cancel_success,
-                                            Snackbar.LENGTH_SHORT).show();
-                                    loadBookings();
-                                } else {
-                                    Snackbar.make(rootView, R.string.snackbar_cancel_failed,
-                                            Snackbar.LENGTH_SHORT).show();
-                                }
-                            });
-                        }))
+                .setPositiveButton(R.string.dialog_cancel_booking_positive, (d, w) -> {
+                    final Context appContext = requireContext().getApplicationContext();
+                    final int bookingId = item.getBooking().getId();
+                    executor.execute(() -> {
+                        // Tra khoản thanh toán trực tuyến TRƯỚC khi huỷ, vì sau khi huỷ
+                        // bản ghi payment có thể đã chuyển sang "refunded".
+                        String onlineMethod = bookingDao.getPaidOnlineMethod(bookingId);
+                        int result = bookingDao.cancelByCustomer(bookingId);
+                        // Đơn trả trực tuyến (MoMo/VNPay/Card): gửi email thông báo hoàn tiền.
+                        if (onlineMethod != null && result != BookingDao.CANCEL_FAILED) {
+                            sendCancellationEmail(appContext, item,
+                                    result == BookingDao.CANCEL_REFUNDED);
+                        }
+                        if (getActivity() == null) return;
+                        requireActivity().runOnUiThread(() -> {
+                            if (rootView == null) return;
+                            if (result == BookingDao.CANCEL_REFUNDED) {
+                                Snackbar.make(rootView, R.string.snackbar_cancel_refunded,
+                                        Snackbar.LENGTH_LONG).show();
+                                loadBookings();
+                            } else if (result == BookingDao.CANCEL_OK) {
+                                Snackbar.make(rootView, R.string.snackbar_cancel_success,
+                                        Snackbar.LENGTH_SHORT).show();
+                                loadBookings();
+                            } else {
+                                Snackbar.make(rootView, R.string.snackbar_cancel_failed,
+                                        Snackbar.LENGTH_SHORT).show();
+                            }
+                        });
+                    });
+                })
                 .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setTextColor(androidx.core.content.ContextCompat.getColor(
@@ -311,6 +327,26 @@ public class MyBookingsFragment extends Fragment implements BookingAdapter.Liste
                     });
                 })
                 .show();
+    }
+
+    /**
+     * Gửi email thông báo hoàn tiền khi khách huỷ đơn đã thanh toán TRỰC TUYẾN.
+     * @param fullRefund true nếu huỷ trước ngày nhận phòng (hoàn 100%),
+     *                   false nếu huỷ trong ngày nhận phòng trở đi (theo chính sách khách sạn).
+     */
+    private void sendCancellationEmail(Context ctx, BookingWithDetail item, boolean fullRefund) {
+        try {
+            String email = session.getEmail();
+            if (email == null || email.trim().isEmpty()) return;
+            String code = item.getBooking().getBookingCode();
+            String subject = ctx.getString(R.string.cancel_email_subject, code);
+            String body = ctx.getString(fullRefund
+                    ? R.string.cancel_email_body_full_refund
+                    : R.string.cancel_email_body_policy, code);
+            new MailSender(ctx).send(email, subject, body);
+        } catch (Exception e) {
+            Log.e(TAG, "Gửi email huỷ đơn thất bại", e);
+        }
     }
 
     @Override
