@@ -102,13 +102,24 @@
             android:textSize="12sp"
             tools:text="admin@luminahotel.vn" />
 
-        <!-- 3. NÚT ĐĂNG XUẤT — cùng style Outline đỏ như bên khách, không thêm gì khác -->
+        <!-- 3. NÚT ĐỔI MẬT KHẨU (FIX #9) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnChangePassword"
+            style="@style/Widget.Lumina.Button.Outline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:text="@string/profile_menu_change_password"
+            app:icon="@drawable/ic_lock"
+            app:iconTint="@color/navy" />
+
+        <!-- 4. NÚT ĐĂNG XUẤT — cùng style Outline đỏ như bên khách, không thêm gì khác -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnLogout"
             style="@style/Widget.Lumina.Button.Outline"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
+            android:layout_marginTop="8dp"
             android:text="@string/profile_menu_logout"
             android:textColor="@color/status_red_text"
             app:strokeColor="@color/status_red_text" />

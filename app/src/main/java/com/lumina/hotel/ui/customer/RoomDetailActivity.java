@@ -523,7 +523,8 @@ public class RoomDetailActivity extends AppCompatActivity {
             tvInactiveNote.setVisibility(View.VISIBLE);
             return;
         }
-        if (overlapping >= 0 && overlapping >= t.getTotalRooms()) {
+        // FIX #2: dùng số phòng thật có thể bán (bảng rooms) thay vì cột total_rooms nhập tay.
+        if (overlapping >= 0 && overlapping >= bookingDao.getAvailableRoomCount(t.getId())) {
             btnBookNow.setEnabled(false);
             btnBookNow.setAlpha(0.4f);
             tvInactiveNote.setVisibility(View.VISIBLE);

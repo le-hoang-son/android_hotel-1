@@ -18,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.lumina.hotel.R;
+import com.lumina.hotel.data.dao.BookingDao;
 import com.lumina.hotel.data.dao.RoomTypeDao;
 import com.lumina.hotel.ui.admin.AdminMainActivity;
 import com.lumina.hotel.util.AppExecutors;
@@ -92,6 +93,10 @@ public class SplashActivity extends AppCompatActivity {
             try {
                 long count = new RoomTypeDao(this).countTypes();
                 Log.d(TAG, "Số loại phòng trong CSDL: " + count);
+                // FIX #11: dọn đơn quá hạn mỗi lần mở app (no-show + đã qua ngày check-out).
+                BookingDao bookingDao = new BookingDao(this);
+                bookingDao.cancelNoShows();
+                bookingDao.autoCompleteStays();
             } catch (Exception e) {
                 Log.e(TAG, "Lỗi khi mở/seed CSDL", e);
             }

@@ -118,6 +118,9 @@ public class ReviewDao {
     }
 
     public long insert(int bookingId, int userId, int typeId, int rating, String comment) {
+        // FIX #3: chặn double-review ngay tại DAO (một đơn chỉ được đánh giá một lần).
+        if (bookingId > 0 && hasReviewed(bookingId)) return -1;
+
         SQLiteDatabase db = helper.getWritableDatabase();
         ContentValues v = new ContentValues();
         if (bookingId > 0) v.put(ReviewTable.BOOKING_ID, bookingId);

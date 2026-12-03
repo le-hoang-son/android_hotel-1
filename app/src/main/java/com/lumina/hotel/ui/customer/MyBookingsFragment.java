@@ -288,7 +288,18 @@ public class MyBookingsFragment extends Fragment implements BookingAdapter.Liste
                     int typeId = item.getBooking().getRoomTypeId();
 
                     executor.execute(() -> {
-                        reviewDao.insert(bookingId, userId, typeId, rating, comment);
+                        long reviewId = reviewDao.insert(bookingId, userId, typeId, rating, comment);
+                        if (reviewId <= 0) {
+                            // FIX #3: đã đánh giá rồi hoặc lỗi ghi.
+                            if (getActivity() == null) return;
+                            requireActivity().runOnUiThread(() -> {
+                                if (rootView == null) return;
+                                Snackbar.make(rootView, "Bạn đã đánh giá đơn này rồi.",
+                                        Snackbar.LENGTH_SHORT).show();
+                                loadBookings();
+                            });
+                            return;
+                        }
                         roomTypeDao.refreshRatingCache(typeId);
                         if (getActivity() == null) return;
                         requireActivity().runOnUiThread(() -> {

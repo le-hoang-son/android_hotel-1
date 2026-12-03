@@ -220,7 +220,8 @@ public class RegisterActivity extends AppCompatActivity {
             user.setFullName(fullName);
             user.setEmail(email);
             user.setPhone(phone);
-            user.setPassword(password.toLowerCase());
+            // FIX #8: giữ nguyên mật khẩu như user nhập (không hạ chữ thường làm suy yếu mật khẩu).
+            user.setPassword(password);
             user.setRole(DbContract.Role.CUSTOMER);
             user.setVip(false);
             user.setCreatedAt(System.currentTimeMillis());

@@ -195,6 +195,8 @@
     <string name="profile_badge_vip">KHÁCH VIP</string>
     <string name="profile_menu_edit">Chỉnh sửa hồ sơ</string>
     <string name="profile_menu_change_password">Đổi mật khẩu</string>
+    <string name="profile_password_changed">Đổi mật khẩu thành công</string>
+    <string name="profile_password_wrong_old">Mật khẩu hiện tại không đúng</string>
     <string name="profile_menu_favorites">Phòng yêu thích</string>
     <string name="profile_menu_about">Giới thiệu</string>
     <string name="profile_menu_logout">Đăng xuất</string>
@@ -336,6 +338,7 @@
     <string name="admin_room_status_update_btn">Cập nhật</string>
     <string name="admin_room_status_update_success">Đã cập nhật trạng thái phòng</string>
     <string name="admin_room_status_update_error">Không cập nhật được, vui lòng thử lại</string>
+    <string name="admin_room_status_update_blocked">Không thể đổi trạng thái: phòng đang có khách ở</string>
 
     <!-- Form thêm/sửa phòng -->
     <string name="admin_room_form_title_add">Thêm phòng</string>

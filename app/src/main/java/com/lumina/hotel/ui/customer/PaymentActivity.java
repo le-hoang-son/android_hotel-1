@@ -114,6 +114,7 @@ public class PaymentActivity extends AppCompatActivity {
 
     private CountDownTimer holdTimer;
     private boolean expired = false;
+    private int pendingBookingId = 0;   // FIX #1: đơn PENDING giữ chỗ trong lúc thanh toán
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -224,11 +225,22 @@ public class PaymentActivity extends AppCompatActivity {
                 });
                 return;
             }
+            // FIX #4: chặn số khách vượt sức chứa tối đa của phòng.
+            if (numGuests > t.getMaxGuests()) {
+                AppExecutors.runOnUiSafe(this, () -> {
+                    Toast.makeText(this,
+                            "Số khách vượt sức chứa tối đa của phòng (" + t.getMaxGuests() + " người).",
+                            Toast.LENGTH_LONG).show();
+                    finish();
+                });
+                return;
+            }
             int overlapping = bookingDao.getOverlappingCount(typeId, checkIn, checkOut);
+            int totalRooms = bookingDao.getAvailableRoomCount(typeId);   // FIX #2
 
             AppExecutors.runOnUiSafe(this, () -> {
                 roomType = t;
-                if (overlapping >= t.getTotalRooms()) {
+                if (overlapping >= totalRooms) {
                     Snackbar.make(rootView, R.string.room_detail_sold_out_note,
                             Snackbar.LENGTH_LONG).setAnchorView(layoutBottomBar).show();
                     btnPayNow.setEnabled(false);
@@ -277,6 +289,11 @@ public class PaymentActivity extends AppCompatActivity {
                         getString(R.string.payment_hold_timer_label)));
                 btnPayNow.setEnabled(false);
                 btnPayNow.setAlpha(0.4f);
+                // FIX #1: hết hold timer → huỷ đơn PENDING đã giữ chỗ.
+                if (pendingBookingId > 0) {
+                    AppExecutors.io(() -> bookingDao.cancelPendingBooking(pendingBookingId));
+                    pendingBookingId = 0;
+                }
 
                 new MaterialAlertDialogBuilder(PaymentActivity.this)
                         .setTitle(R.string.payment_expired_title)
@@ -373,8 +390,10 @@ public class PaymentActivity extends AppCompatActivity {
         pbLoading.setVisibility(View.VISIBLE);
 
         AppExecutors.io(() -> {
+            // Double-check tồn phòng — FIX #2 dùng số phòng thật từ bảng rooms.
             int overlapping = bookingDao.getOverlappingCount(typeId, checkIn, checkOut);
-            if (overlapping >= roomType.getTotalRooms()) {
+            int totalRooms = bookingDao.getAvailableRoomCount(typeId);
+            if (overlapping >= totalRooms) {
                 AppExecutors.runOnUiSafe(this, () -> {
                     pbLoading.setVisibility(View.GONE);
                     btnPayNow.setEnabled(true);
@@ -384,17 +403,94 @@ public class PaymentActivity extends AppCompatActivity {
                 return;
             }
 
+            // FIX #1: TẠO ĐƠN PENDING TRƯỚC khi mở cổng thanh toán.
+            long bookingId = createPendingBooking();
+            if (bookingId == BookingDao.RESULT_SOLD_OUT) {
+                AppExecutors.runOnUiSafe(this, () -> {
+                    pbLoading.setVisibility(View.GONE);
+                    btnPayNow.setEnabled(true);
+                    Snackbar.make(rootView, R.string.room_detail_sold_out_note,
+                            Snackbar.LENGTH_LONG).setAnchorView(layoutBottomBar).show();
+                });
+                return;
+            }
+            if (bookingId <= 0) {
+                AppExecutors.runOnUiSafe(this, () -> {
+                    pbLoading.setVisibility(View.GONE);
+                    btnPayNow.setEnabled(true);
+                    Toast.makeText(this, R.string.feature_not_ready, Toast.LENGTH_SHORT).show();
+                });
+                return;
+            }
+            pendingBookingId = (int) bookingId;
+
             AppExecutors.runOnUiSafe(this, () -> {
                 pbLoading.setVisibility(View.GONE);
                 if ("vnpay".equals(selectedMethod)) {
                     openVnPayWebView();
                 } else if ("momo".equals(selectedMethod)) {
                     startMoMoPayment();
+                } else if ("cash".equals(selectedMethod)) {
+                    // Cash: đơn PENDING + payment UNPAID đã tạo xong, khách ra về chờ admin.
+                    onCashBookingCreated();
                 } else {
-                    finalizeBooking(selectedMethod, null);
+                    // Card (mock): đánh dấu đã thanh toán luôn.
+                    onPaymentSuccess("card", null);
                 }
             });
         });
+    }
+
+    /** FIX #1: Tạo đơn PENDING + payment UNPAID trước khi mở cổng thanh toán. */
+    private long createPendingBooking() {
+        Booking b = new Booking();
+        b.setUserId(sessionManager.getUserId());
+        b.setRoomTypeId(typeId);
+        b.setCheckInDate(checkIn);
+        b.setCheckOutDate(checkOut);
+        b.setNumNights(nights);
+        b.setNumGuests(numGuests);
+        b.setRoomSubtotal(subtotal);
+        b.setServiceFee(serviceFee);
+        b.setVatAmount(vat);
+        b.setDiscountAmount(discount);
+        b.setTotalAmount(total);
+        b.setBookingStatus(BookingStatus.PENDING);
+        return bookingDao.createBooking(b, selectedMethod);
+    }
+
+    /** FIX #1: Thanh toán thành công → chuyển đơn sang CONFIRMED + payment PAID. */
+    private void onPaymentSuccess(String method, String txnRef) {
+        AppExecutors.io(() -> {
+            boolean ok = bookingDao.confirmPaidBooking(pendingBookingId, txnRef);
+            AppExecutors.runOnUiSafe(this, () -> {
+                pbLoading.setVisibility(View.GONE);
+                if (!ok) {
+                    // Lỗi hiếm: đơn đã bị huỷ giữa chừng. Báo admin hoàn tiền thủ công.
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.payment_failed_title)
+                            .setMessage("Đơn đã bị thay đổi trạng thái. Vui lòng liên hệ quản trị viên để được hỗ trợ.")
+                            .setPositiveButton(R.string.action_ok, (d, w) -> finish())
+                            .show();
+                    return;
+                }
+                if (holdTimer != null) holdTimer.cancel();
+                Intent intent = new Intent(PaymentActivity.this, BookingSuccessActivity.class);
+                intent.putExtra(IntentKeys.EXTRA_BOOKING_ID, pendingBookingId);
+                intent.putExtra(EXTRA_PAYMENT_METHOD, method);
+                startActivity(intent);
+                finish();
+            });
+        });
+    }
+
+    private void onCashBookingCreated() {
+        if (holdTimer != null) holdTimer.cancel();
+        Intent intent = new Intent(PaymentActivity.this, BookingSuccessActivity.class);
+        intent.putExtra(IntentKeys.EXTRA_BOOKING_ID, pendingBookingId);
+        intent.putExtra(EXTRA_PAYMENT_METHOD, "cash");
+        startActivity(intent);
+        finish();
     }
 
     /* ================== VNPAY THẬT (PROMPT #8) ================== */
@@ -439,8 +535,11 @@ public class PaymentActivity extends AppCompatActivity {
         closeVnPayWebView();
 
         if (validSignature && "00".equals(responseCode)) {
-            finalizeBooking("vnpay", params.get("vnp_TransactionNo"));
+            onPaymentSuccess("vnpay", params.get("vnp_TransactionNo"));
         } else {
+            // FIX #1: Thanh toán thất bại → huỷ đơn PENDING đã tạo.
+            AppExecutors.io(() -> bookingDao.cancelPendingBooking(pendingBookingId));
+            pendingBookingId = 0;
             btnPayNow.setEnabled(true);
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.payment_failed_title)
@@ -500,8 +599,11 @@ public class PaymentActivity extends AppCompatActivity {
         closeVnPayWebView();
 
         if (validSignature && "0".equals(resultCode)) {
-            finalizeBooking("momo", params.get("transId"));
+            onPaymentSuccess("momo", params.get("transId"));
         } else {
+            // FIX #1: Thanh toán thất bại → huỷ đơn PENDING đã tạo.
+            AppExecutors.io(() -> bookingDao.cancelPendingBooking(pendingBookingId));
+            pendingBookingId = 0;
             btnPayNow.setEnabled(true);
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.payment_failed_title)
@@ -509,56 +611,6 @@ public class PaymentActivity extends AppCompatActivity {
                     .setPositiveButton(R.string.action_ok, null)
                     .show();
         }
-    }
-
-    /** Ghi booking + payments thật — dùng chung cho VNPay (sau khi verify) và MoMo/Thẻ/Tiền mặt (demo cũ). */
-    private void finalizeBooking(String method, String txnRef) {
-        btnPayNow.setEnabled(false);
-        pbLoading.setVisibility(View.VISIBLE);
-
-        AppExecutors.io(() -> {
-            Booking b = new Booking();
-            b.setUserId(sessionManager.getUserId());
-            b.setRoomTypeId(typeId);
-            b.setCheckInDate(checkIn);
-            b.setCheckOutDate(checkOut);
-            b.setNumNights(nights);
-            b.setNumGuests(numGuests);
-            b.setRoomSubtotal(subtotal);
-            b.setServiceFee(serviceFee);
-            b.setVatAmount(vat);
-            b.setDiscountAmount(discount);
-            b.setTotalAmount(total);
-            // Tiền mặt: chờ admin xác nhận (pending). Trực tuyến: đã trả tiền nên xác nhận luôn.
-            b.setBookingStatus("cash".equals(method)
-                    ? BookingStatus.PENDING : BookingStatus.CONFIRMED);
-            long bookingId = txnRef != null
-                    ? bookingDao.createBooking(b, method, txnRef)
-                    : bookingDao.createBooking(b, method);
-
-            AppExecutors.runOnUiSafe(this, () -> {
-                pbLoading.setVisibility(View.GONE);
-                if (bookingId == BookingDao.RESULT_SOLD_OUT) {
-                    // Có người vừa đặt mất phòng cuối trong lúc khách đang thanh toán.
-                    btnPayNow.setEnabled(true);
-                    Snackbar.make(rootView, R.string.room_detail_sold_out_note,
-                            Snackbar.LENGTH_LONG).setAnchorView(layoutBottomBar).show();
-                    return;
-                }
-                if (bookingId <= 0) {
-                    btnPayNow.setEnabled(true);
-                    Toast.makeText(this, R.string.feature_not_ready, Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                if (holdTimer != null) holdTimer.cancel();
-                Intent intent = new Intent(PaymentActivity.this, BookingSuccessActivity.class);
-                intent.putExtra(IntentKeys.EXTRA_BOOKING_ID, b.getId());
-                intent.putExtra(IntentKeys.EXTRA_BOOKING_CODE, b.getBookingCode());
-                intent.putExtra(EXTRA_PAYMENT_METHOD, method);
-                startActivity(intent);
-                finish();
-            });
-        });
     }
 
     /* ================== CLICK CHUNG ================== */
@@ -589,6 +641,11 @@ public class PaymentActivity extends AppCompatActivity {
         super.onResume();
         if (momoCustomTabOpen) {
             momoCustomTabOpen = false;
+            // FIX #1: user huỷ MoMo → huỷ đơn PENDING.
+            if (pendingBookingId > 0) {
+                AppExecutors.io(() -> bookingDao.cancelPendingBooking(pendingBookingId));
+                pendingBookingId = 0;
+            }
             btnPayNow.setEnabled(true);
         }
     }

@@ -94,24 +94,36 @@ public class BookingDao {
         }
     }
 
-    /** Tổng số phòng vật lý của một loại (0 nếu không tìm thấy loại). */
+    /**
+     * FIX #2: Tổng số phòng THỰC có thể bán = COUNT(*) phòng vật lý của loại,
+     * trừ các phòng đang bảo trì. Không dùng cột total_rooms nhập tay nữa
+     * vì cột đó có thể lệch với số phòng thật → gây overbooking.
+     */
     private int totalRoomsOf(SQLiteDatabase db, int typeId) {
         Cursor c = null;
         try {
-            c = db.rawQuery("SELECT total_rooms FROM room_types WHERE id = ? LIMIT 1",
-                    new String[]{ String.valueOf(typeId) });
+            c = db.rawQuery(
+                    "SELECT COUNT(*) FROM rooms WHERE room_type_id = ? AND room_status != ?",
+                    new String[]{ String.valueOf(typeId), RoomStatus.MAINTENANCE });
             return c.moveToFirst() ? c.getInt(0) : 0;
         } finally {
             if (c != null) c.close();
         }
     }
 
+    /** FIX #2: Public wrapper để UI hỏi số phòng có thể bán của một loại. */
+    public int getAvailableRoomCount(int typeId) {
+        return totalRoomsOf(helper.getReadableDatabase(), typeId);
+    }
+
     /**
      * Loại phòng còn nhận đặt trong khoảng ngày này không?
-     * So số đơn đang chiếm với tổng số phòng vật lý của loại đó.
+     * FIX #2: tự tính tổng phòng bán được từ bảng rooms, bỏ tham số totalRooms truyền tay.
      */
-    public boolean isAvailable(int typeId, int totalRooms, long checkIn, long checkOut) {
-        return getOverlappingCount(typeId, checkIn, checkOut) < totalRooms;
+    public boolean isAvailable(int typeId, long checkIn, long checkOut) {
+        SQLiteDatabase db = helper.getReadableDatabase();
+        int totalRooms = totalRoomsOf(db, typeId);
+        return countOverlapping(db, typeId, checkIn, checkOut) < totalRooms;
     }
 
     /* ================================================================
@@ -177,13 +189,17 @@ public class BookingDao {
             if (bookingId == -1) return -1;   // finally vẫn chạy, giao dịch bị huỷ
 
             if (paymentMethod != null) {
-                boolean isCash = "cash".equals(paymentMethod);
+                // FIX #1: đơn PENDING (giữ chỗ chờ thanh toán) coi như CHƯA trả tiền →
+                // payment để "unpaid". Chỉ đánh dấu "paid" khi thanh toán online thành công
+                // (confirmPaidBooking). Tiền mặt cũng luôn unpaid cho tới lúc thu.
+                boolean unpaid = "cash".equals(paymentMethod)
+                        || BookingStatus.PENDING.equals(b.getBookingStatus());
                 ContentValues p = new ContentValues();
                 p.put("booking_id", bookingId);
                 p.put("method", paymentMethod);
                 p.put("amount", b.getTotalAmount());
-                p.put("payment_status", isCash ? "unpaid" : "paid");
-                if (isCash) {
+                p.put("payment_status", unpaid ? "unpaid" : "paid");
+                if (unpaid) {
                     p.putNull("paid_at");
                 } else {
                     p.put("paid_at", now);
@@ -311,6 +327,65 @@ public class BookingDao {
     }
 
     /**
+     * FIX #1: Chuyển đơn PENDING → CONFIRMED sau khi khách thanh toán online thành công.
+     * Đồng thời đánh dấu payment tương ứng là "paid" với txnRef thật từ VNPay/MoMo.
+     * @return true nếu chuyển thành công.
+     */
+    public boolean confirmPaidBooking(int bookingId, String txnRef) {
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues b = new ContentValues();
+            b.put(BookingTable.BOOKING_STATUS, BookingStatus.CONFIRMED);
+            int rows = db.update(BookingTable.TABLE_NAME, b,
+                    "id = ? AND booking_status = ?",
+                    new String[]{ String.valueOf(bookingId), BookingStatus.PENDING });
+            if (rows == 0) return false;
+
+            ContentValues p = new ContentValues();
+            p.put(PaymentTable.PAYMENT_STATUS, "paid");
+            p.put(PaymentTable.PAID_AT, System.currentTimeMillis());
+            if (txnRef != null) p.put(PaymentTable.TXN_REF, txnRef);
+            db.update(PaymentTable.TABLE_NAME, p,
+                    "booking_id = ? AND payment_status = ?",
+                    new String[]{ String.valueOf(bookingId), "unpaid" });
+
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /**
+     * FIX #1: Huỷ đơn PENDING khi khách đóng cổng thanh toán/thất bại/hết hold timer.
+     * Không hoàn tiền vì payment vẫn đang UNPAID.
+     * @return true nếu huỷ thành công.
+     */
+    public boolean cancelPendingBooking(int bookingId) {
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues b = new ContentValues();
+            b.put(BookingTable.BOOKING_STATUS, BookingStatus.CANCELLED);
+            int rows = db.update(BookingTable.TABLE_NAME, b,
+                    "id = ? AND booking_status = ?",
+                    new String[]{ String.valueOf(bookingId), BookingStatus.PENDING });
+            if (rows > 0) {
+                // Xoá payment UNPAID đi cho sạch
+                db.delete(PaymentTable.TABLE_NAME,
+                        "booking_id = ? AND payment_status = ?",
+                        new String[]{ String.valueOf(bookingId), "unpaid" });
+                db.setTransactionSuccessful();
+                return true;
+            }
+            return false;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /**
      * Chính sách hủy theo mốc thời gian (so với ngày nhận phòng):
      *   - Hủy TRƯỚC ngày nhận phòng (còn ≥ 1 ngày): hoàn 100%.
      *   - Hủy trong ngày nhận phòng trở đi: không hoàn.
@@ -360,9 +435,20 @@ public class BookingDao {
         SQLiteDatabase db = helper.getWritableDatabase();
         db.beginTransaction();
         try {
+            // FIX #7: lấy note cũ trước khi ghi đè để không mất ghi chú của khách.
+            String oldNote = "";
+            Cursor c = db.rawQuery("SELECT note FROM bookings WHERE id = ? LIMIT 1",
+                    new String[]{ String.valueOf(bookingId) });
+            if (c.moveToFirst() && !c.isNull(0)) oldNote = c.getString(0);
+            c.close();
+
+            String newNote = (oldNote == null || oldNote.isEmpty())
+                    ? "[Lý do từ chối] " + reason
+                    : oldNote + "\n[Lý do từ chối] " + reason;
+
             ContentValues v = new ContentValues();
             v.put(BookingTable.BOOKING_STATUS, BookingStatus.CANCELLED);
-            v.put(BookingTable.NOTE, reason);
+            v.put(BookingTable.NOTE, newNote);
             int rows = db.update(BookingTable.TABLE_NAME, v,
                     "id = ? AND booking_status = ?",
                     new String[]{ String.valueOf(bookingId), BookingStatus.PENDING });
@@ -377,7 +463,8 @@ public class BookingDao {
     }
 
     /**
-     * Tự động hủy các đơn "confirmed" đã qua ngày nhận phòng mà khách không đến (no-show).
+     * FIX #10: Tự động hủy cả đơn CONFIRMED và PENDING đã qua ngày nhận phòng
+     * (khách không đến / đơn tiền mặt chờ quá lâu mà admin quên xác nhận).
      * Không hoàn tiền vì lỗi thuộc về khách. Gọi định kỳ khi mở danh sách đơn.
      * @return số đơn bị hủy.
      */
@@ -386,8 +473,62 @@ public class BookingDao {
         ContentValues v = new ContentValues();
         v.put(BookingTable.BOOKING_STATUS, BookingStatus.CANCELLED);
         return db.update(BookingTable.TABLE_NAME, v,
-                "booking_status = ? AND check_in_date < ?",
-                new String[]{ BookingStatus.CONFIRMED, String.valueOf(DateUtils.today()) });
+                "booking_status IN (?, ?) AND check_in_date < ?",
+                new String[]{ BookingStatus.CONFIRMED, BookingStatus.PENDING,
+                        String.valueOf(DateUtils.today()) });
+    }
+
+    /**
+     * FIX #11: Tự complete các đơn "checked_in" đã qua ngày check-out (admin quên check-out).
+     * Giải phóng phòng về "available" và đánh dấu đã thu tiền mặt nếu còn nợ.
+     * @return số đơn được complete.
+     */
+    public int autoCompleteStays() {
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            List<int[]> toComplete = new ArrayList<>();   // [bookingId, roomId]
+            Cursor c = db.rawQuery(
+                    "SELECT id, room_id FROM bookings " +
+                            "WHERE booking_status = ? AND check_out_date < ?",
+                    new String[]{ BookingStatus.CHECKED_IN,
+                            String.valueOf(DateUtils.today()) });
+            while (c.moveToNext()) {
+                int bookingId = c.getInt(0);
+                int roomId = c.isNull(1) ? 0 : c.getInt(1);
+                toComplete.add(new int[]{ bookingId, roomId });
+            }
+            c.close();
+
+            int count = 0;
+            for (int[] pair : toComplete) {
+                ContentValues b = new ContentValues();
+                b.put(BookingTable.BOOKING_STATUS, BookingStatus.COMPLETED);
+                db.update(BookingTable.TABLE_NAME, b, "id = ?",
+                        new String[]{ String.valueOf(pair[0]) });
+
+                if (pair[1] > 0) {
+                    ContentValues rm = new ContentValues();
+                    rm.put(RoomTable.ROOM_STATUS, RoomStatus.AVAILABLE);
+                    db.update(RoomTable.TABLE_NAME, rm, "id = ?",
+                            new String[]{ String.valueOf(pair[1]) });
+                }
+
+                // Tiền mặt chưa thu → đánh dấu đã thu lúc trả phòng.
+                ContentValues pay = new ContentValues();
+                pay.put(PaymentTable.PAYMENT_STATUS, "paid");
+                pay.put(PaymentTable.PAID_AT, System.currentTimeMillis());
+                db.update(PaymentTable.TABLE_NAME, pay,
+                        "booking_id = ? AND method = 'cash' AND payment_status = 'unpaid'",
+                        new String[]{ String.valueOf(pair[0]) });
+
+                count++;
+            }
+            db.setTransactionSuccessful();
+            return count;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     /**
@@ -416,8 +557,11 @@ public class BookingDao {
 
             ContentValues rm = new ContentValues();
             rm.put("room_status", RoomStatus.OCCUPIED);
-            int r2 = db.update("rooms", rm, "id = ?",
-                    new String[]{ String.valueOf(roomId) });
+            // FIX #5: chặn race condition — chỉ set occupied khi phòng vẫn còn available/booked.
+            int r2 = db.update("rooms", rm,
+                    "id = ? AND room_status IN (?, ?)",
+                    new String[]{ String.valueOf(roomId),
+                            RoomStatus.AVAILABLE, RoomStatus.BOOKED });
 
             if (r1 > 0 && r2 > 0) {
                 db.setTransactionSuccessful();

@@ -416,18 +416,29 @@ public class AdminRoomFragment extends Fragment
 
     private void updateRoomStatus(int roomId, String newStatus) {
         executor.execute(() -> {
-            boolean ok;
+            int rows;
+            boolean error = false;
             try {
-                ok = dao.updateStatus(roomId, newStatus) > 0;
+                // FIX #6: updateStatus trả 0 khi bị chặn nghiệp vụ (phòng còn khách).
+                rows = dao.updateStatus(roomId, newStatus);
             } catch (Exception e) {
-                ok = false;
+                rows = 0;
+                error = true;
             }
-            final boolean fOk = ok;
+            final int fRows = rows;
+            final boolean fError = error;
             mainHandler.post(() -> {
                 if (rootView == null) return;
-                showMessage(fOk ? R.string.admin_room_status_update_success
-                        : R.string.admin_room_status_update_error);
-                if (fOk) loadData(); // đổi trạng thái làm thay đổi số đếm chip
+                if (fError) {
+                    showMessage(R.string.admin_room_status_update_error);
+                    return;
+                }
+                if (fRows == 0) {
+                    showMessage(R.string.admin_room_status_update_blocked);
+                    return;
+                }
+                showMessage(R.string.admin_room_status_update_success);
+                loadData(); // đổi trạng thái làm thay đổi số đếm chip
             });
         });
     }

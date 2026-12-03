@@ -9,6 +9,7 @@ import com.lumina.hotel.model.RoomFilter;
 import com.lumina.hotel.model.RoomType;
 
 
+import com.lumina.hotel.data.DbContract;
 import com.lumina.hotel.data.DbContract.RoomTable;
 import com.lumina.hotel.data.DatabaseHelper;
 import com.lumina.hotel.model.Room;
@@ -209,8 +210,27 @@ public class RoomDao {
                 new String[]{ String.valueOf(r.getId()) });
     }
 
+    /**
+     * FIX #6: Đổi trạng thái phòng có kiểm tra nghiệp vụ.
+     * - Không cho chuyển OCCUPIED → AVAILABLE trực tiếp khi vẫn còn đơn "checked_in"
+     *   gắn với phòng này (phải check-out đơn trước).
+     * @return số dòng được cập nhật (0 = bị chặn / không tìm thấy phòng).
+     */
     public int updateStatus(int roomId, String status) {
         SQLiteDatabase db = helper.getWritableDatabase();
+
+        Room current = getById(roomId);
+        if (current == null) return 0;
+
+        // FIX #6: chặn hạ trạng thái "đang ở" về "trống" khi phòng còn khách.
+        if (DbContract.RoomStatus.OCCUPIED.equals(current.getRoomStatus())
+                && DbContract.RoomStatus.AVAILABLE.equals(status)) {
+            int activeBookings = querySingleInt(
+                    "SELECT COUNT(*) FROM bookings WHERE room_id = ? AND booking_status = ?",
+                    new String[]{ String.valueOf(roomId), DbContract.BookingStatus.CHECKED_IN });
+            if (activeBookings > 0) return 0;   // chặn
+        }
+
         ContentValues v = new ContentValues();
         v.put(RoomTable.ROOM_STATUS, status);
         return db.update(RoomTable.TABLE_NAME, v, "id = ?",

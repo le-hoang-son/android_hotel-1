@@ -192,7 +192,8 @@ public class RoomListActivity extends AppCompatActivity {
             Map<Integer, List<Amenity>> amenities = new HashMap<>();
             for (RoomType rt : data) {
                 int overlapping = bookingDao.getOverlappingCount(rt.getId(), checkIn, checkOut);
-                if (overlapping >= rt.getTotalRooms()) {
+                // FIX #2: dùng số phòng thật có thể bán (bảng rooms) thay vì cột total_rooms nhập tay.
+                if (overlapping >= bookingDao.getAvailableRoomCount(rt.getId())) {
                     soldOut.add(rt.getId());
                 }
                 amenities.put(rt.getId(), roomTypeDao.getAmenitiesOfType(rt.getId()));
